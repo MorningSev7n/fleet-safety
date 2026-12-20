@@ -11,6 +11,7 @@ from pathlib import Path
 from ultralytics import YOLO
 
 from db import save_event
+from notify import notify_owner
 from severity import classify_severity
 from detection.face_checks import (
     get_landmark_points,
@@ -261,6 +262,7 @@ def run_detector():
 
     # Event timing.
     eyes_closed_start = None
+    prev_alerts = set()  # alerts active last frame, to catch the moment one starts
     yawn_start = None
     look_away_start = None
     phone_start = None
@@ -735,6 +737,20 @@ def run_detector():
                     set_alarm("LOOK_AWAY")
                 else:
                     set_alarm(None)
+
+                # Owner alert once, when an ongoing alert reaches HIGH severity.
+                now_alerts = {
+                    name
+                    for name, high in (
+                        ("EYES_CLOSED", eyes_alert_active and classify_severity("EYES_CLOSED", closed_duration) == "HIGH"),
+                        ("PHONE", phone_alert_active and classify_severity("PHONE", phone_duration) == "HIGH"),
+                        ("LOOK_AWAY", look_away_alert_active and classify_severity("LOOK_AWAY", look_away_duration) == "HIGH"),
+                    )
+                    if high
+                }
+                for name in sorted(now_alerts - prev_alerts):
+                    notify_owner(DRIVER_ID, name)
+                prev_alerts = now_alerts
 
                 # ----------------------------------
                 # DRAW HUD

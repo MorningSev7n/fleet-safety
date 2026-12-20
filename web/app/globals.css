@@ -193,3 +193,18 @@ td { padding: 8px 14px; border-top: 1px solid var(--line); white-space: nowrap; 
 }
 .empty { padding: 20px; border-radius: 12px; border: 1px dashed var(--line-strong); color: var(--muted); }
 .live-page { max-width: 640px; }
+
+/* driver analytics */
+.daily a[aria-disabled="true"] { pointer-events: none; }
+a.card { color: var(--text); text-decoration: none; }
+a.card:hover { color: var(--text); }
+.attention { border-color: rgba(227, 93, 91, 0.55); background: rgba(227, 93, 91, 0.08); gap: 8px; }
+.driver-row { display: grid; grid-template-columns: 1fr 2fr auto; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.grid-bench { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; }
+.metric { display: flex; align-items: center; gap: 10px; }
+.delta { padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+.delta.up { color: var(--good); background: rgba(111, 211, 163, 0.14); }
+.delta.down { color: #f59593; background: rgba(227, 93, 91, 0.16); }
+.bench { position: relative; height: 10px; border-radius: 999px; background: var(--line-strong); }
+.bench div { height: 100%; border-radius: 999px; }
+.bench span { position: absolute; top: -3px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--text); }

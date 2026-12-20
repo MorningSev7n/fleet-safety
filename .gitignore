@@ -9,3 +9,6 @@ data/snapshots/
 CONTEXT.md
 PLAN.md
 .claude/
+
+# local database backups
+data/backup-*/

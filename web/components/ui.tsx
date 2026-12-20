@@ -61,7 +61,7 @@ export function Export({ area, filters }: { area: Area; filters?: Filters }) {
 export const Empty = ({ children }: { children: React.ReactNode }) => <div className="empty">{children}</div>;
 
 /** Events per day, every day from the first to the last event so gaps show. Each bar links to that day. */
-export function DailyChart({ rows, filters, title = "Events per day" }: { rows: EventRow[]; filters: Filters; title?: string }) {
+export function DailyChart({ rows, filters, title = "Events per day" }: { rows: EventRow[]; filters?: Filters; title?: string }) {
   const counts = new Map<string, number>();
   for (const r of rows) counts.set(dateOf(r), (counts.get(dateOf(r)) ?? 0) + 1);
   const dates = [...counts.keys()].sort();
@@ -75,13 +75,13 @@ export function DailyChart({ rows, filters, title = "Events per day" }: { rows: 
     <div className="card">
       <div className="card-head">
         <h2>{title}</h2>
-        <span className="muted small">Click a day to filter</span>
+        {filters && <span className="muted small">Click a day to filter</span>}
       </div>
       <div className="daily" role="img" aria-label={`${title}. Peak of ${max} events on ${peak ? fmtDay(peak) : "—"}.`}>
         {days.map((d, i) => {
           const n = counts.get(d) ?? 0;
           return (
-            <Link key={d} href={qs({ ...filters, from: d, to: d })} scroll={false} title={`${fmtDay(d)}: ${n} events`} className={i === days.length - 1 ? "last" : undefined}>
+            <Link key={d} href={qs({ ...filters, from: d, to: d })} scroll={false} aria-disabled={!filters} title={`${fmtDay(d)}: ${n} events`} className={i === days.length - 1 ? "last" : undefined}>
               <span style={{ height: n ? `${(n / max) * 100}%` : "2px" }} />
             </Link>
           );

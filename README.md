@@ -53,6 +53,25 @@ The detector always runs on the laptop. To show its events and photos on the onl
 
 **Back to offline:** leave `DATABASE_URL=` empty in `.env`. The detector and the local dashboard then use `data/events.db` again.
 
+## Telegram owner alert (optional)
+
+When an alert reaches HIGH severity (eyes closed 2 s, phone 3 s, looking away 4 s), the owner gets one text message (driver id, event, time; max one per minute). It never slows the camera or siren, and does nothing if the values are empty.
+
+1. In Telegram, message **@BotFather**, send `/newbot`, follow the steps, and copy the token.
+2. Send your new bot any message, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy the number at `"chat":{"id":...}`.
+3. Put them in `.env` as `TELEGRAM_BOT_TOKEN=` and `TELEGRAM_CHAT_ID=` (never commit `.env`).
+4. Run the detector and close your eyes for about 3 seconds.
+
+## Gemini driver summary (optional)
+
+On the Streamlit dashboard, the **Driver summary** tab writes a short coaching note about one driver. Without a key or internet it shows a basic rule-based summary instead.
+
+1. Get a free key at https://aistudio.google.com/apikey (sign in, **Create API key**).
+2. Put it in `.env` as `GEMINI_API_KEY=` (never commit `.env`).
+3. Restart `streamlit run src/dashboard.py`, open **Driver summary**, pick a driver and click **Write summary**.
+
+Only the driver id, score and event counts are sent. On the free tier Google may use them to improve its products, which is fine for this synthetic data but check before using real drivers.
+
 ## Next.js dashboard (`web/`)
 
 A cleaner dashboard that reads the same Supabase database as the Streamlit one. Needs Node.js 20 or newer.
@@ -65,6 +84,8 @@ cp .env.example .env.local     # then set DATABASE_URL= to the same value as in 
 npm install
 npm run dev                    # open http://localhost:3000
 ```
+
+The **Drivers** page shows who needs attention most, and per-driver analytics with Gemini suggestions. For the suggestions, add `GEMINI_API_KEY=` to `web/.env.local`, and to the Vercel environment variables.
 
 `npm test` checks the driver-score rules (they match `src/scoring.py`). The database is read only on the server, so `DATABASE_URL` never reaches the browser.
 
@@ -148,6 +169,8 @@ python tests/test_calibration.py
 python tests/test_perclos.py
 python tests/test_db_snapshot.py
 python tests/test_alarm_commands.py
+python tests/test_notify.py
+python tests/test_summary.py
 ```
 
 ## Folders

@@ -11,6 +11,7 @@ import streamlit as st
 
 from db import get_events, get_driving_events, get_latest_snapshot
 from scoring import calculate_driver_scores, SEVERITY_DEDUCTIONS
+from summary import summarize
 
 
 # ============================================================
@@ -731,7 +732,47 @@ def show_driving_tab(df):
 
 
 # ============================================================
-# 9. PAGE LAYOUT
+# 9. TAB: DRIVER SUMMARY
+# ============================================================
+
+def show_summary_tab(webcam_df, driving_df):
+
+    drivers = sorted(set(webcam_df["driver_id"]) | set(driving_df["driver_id"]))
+
+    if not drivers:
+
+        st.info("No events yet.")
+        return
+
+    driver = st.selectbox("Driver", drivers, key="summary_driver")
+
+    st.caption("Covers all saved events. Gemini gets the driver id, score and event counts only.")
+
+    if not st.button("Write summary"):
+        return
+
+    score = calculate_driver_scores(driving_df, drivers=[driver]).iloc[0]
+
+    with st.spinner("Writing…"):
+
+        text, note = summarize(
+            driver,
+            score["score"],
+            score["classification"],
+            webcam_df[webcam_df["driver_id"] == driver],
+            driving_df[driving_df["driver_id"] == driver],
+        )
+
+    # st.text, not markdown: the text comes from outside the app.
+    with st.container(border=True):
+        st.text(text)
+
+    if note:
+        st.caption(note)
+
+
+# ============================================================
+# 10. PAGE LAYOUT
 # ============================================================
 
 st.title("Fleet Safety")
@@ -748,9 +789,10 @@ except Exception as error:
     st.error(f"Could not load the database: {error}")
     st.stop()
 
-monitoring_tab, driving_tab = st.tabs([
+monitoring_tab, driving_tab, summary_tab = st.tabs([
     "Driver monitoring",
     "Driving behaviour",
+    "Driver summary",
 ])
 
 with monitoring_tab:
@@ -758,3 +800,6 @@ with monitoring_tab:
 
 with driving_tab:
     show_driving_tab(driving_df)
+
+with summary_tab:
+    show_summary_tab(webcam_df, driving_df)
