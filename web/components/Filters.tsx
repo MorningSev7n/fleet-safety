@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { nice } from "@/lib/labels";
 
@@ -7,11 +8,12 @@ type Props = {
   types: string[];
   minDate: string;
   maxDate: string;
-  value: { driver: string; type: string; from: string; to: string };
+  value: { driver: string; type: string; from: string; to: string; source?: string };
+  clearHref: string;
 };
 
 // Plain GET form: the filters live in the URL, so the server page and exports read the same values.
-export default function Filters({ drivers, types, minDate, maxDate, value }: Props) {
+export default function Filters({ drivers, types, minDate, maxDate, value, clearHref }: Props) {
   const router = useRouter();
   const submit = (form: HTMLFormElement) => {
     const p = new URLSearchParams();
@@ -20,6 +22,7 @@ export default function Filters({ drivers, types, minDate, maxDate, value }: Pro
   };
   return (
     <form className="filters" onChange={(e) => submit(e.currentTarget)} onSubmit={(e) => { e.preventDefault(); submit(e.currentTarget); }}>
+      {value.source && <input type="hidden" name="source" value={value.source} />}
       <label>Driver
         <select name="driver" defaultValue={value.driver}>
           <option value="">All drivers</option>
@@ -36,6 +39,7 @@ export default function Filters({ drivers, types, minDate, maxDate, value }: Pro
         <label>From<input type="date" name="from" min={minDate} max={maxDate} defaultValue={value.from} /></label>
         <label>To<input type="date" name="to" min={minDate} max={maxDate} defaultValue={value.to} /></label>
       </div>
+      <Link href={clearHref} scroll={false} className="btn clear">Clear filters</Link>
     </form>
   );
 }

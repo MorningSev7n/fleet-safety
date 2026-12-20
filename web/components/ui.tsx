@@ -1,7 +1,9 @@
 // Server components shared by the pages. Charts are plain CSS bars.
 import Link from "next/link";
-import { ATTENTION_SCORE, SEVERITY_DEDUCTIONS, type DriverScore } from "@/lib/scoring";
-import { dateOf, nice, qs, SEVERITY_COLORS, SEVERITY_ORDER, type Area, type EventRow, type Filters } from "@/lib/data";
+import SnapshotButton from "./SnapshotButton";
+import { daily, PERIODS } from "@/lib/analytics";
+import { ATTENTION_SCORE } from "@/lib/scoring";
+import { dateOf, nice, qs, today, SEVERITY_COLORS, SEVERITY_ORDER, type Area, type EventRow, type Filters } from "@/lib/data";
 
 const sevColor = (s: string) => SEVERITY_COLORS[s] ?? { bar: "#6F7A8B", text: "#C8CFDA", tint: "rgba(111,122,139,0.16)" };
 const fmtDay = (d: string) =>
@@ -9,6 +11,8 @@ const fmtDay = (d: string) =>
 export const hms = (ts: string) => ts.slice(11, 19);
 export const dayTime = (ts: string) => `${fmtDay(ts.slice(0, 10))} ${hms(ts)}`;
 export const int = (n: number) => n.toLocaleString("en-US");
+export const times = (n: number) => `${int(n)} ${n === 1 ? "time" : "times"}`;
+const snapDetail = (r: EventRow) => `${nice(r.severity)} severity · ${r.driver_id} · ${dayTime(r.timestamp)}${r.duration_s != null ? ` · ${r.duration_s.toFixed(2)} s` : ""}`;
 
 export function Header({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {
   return (
@@ -22,8 +26,9 @@ export function Header({ title, subtitle, children }: { title: string; subtitle?
   );
 }
 
-export const LivePill = ({ seconds }: { seconds: number }) => (
-  <span className="pill-live"><span className="dot" />Live · refreshes every {seconds} s</span>
+/** Live while some camera sent an event recently; otherwise Standby, still polling. */
+export const LivePill = ({ seconds, live }: { seconds: number; live: boolean }) => (
+  <span className={`pill-live${live ? "" : " idle"}`} role="status"><span className="dot" />{live ? "Live" : "Standby"} · polling {seconds} s</span>
 );
 
 export function Kpi({ label, value, note, color }: { label: string; value: string; note?: React.ReactNode; color?: string }) {
@@ -60,38 +65,40 @@ export function Export({ area, filters }: { area: Area; filters?: Filters }) {
 
 export const Empty = ({ children }: { children: React.ReactNode }) => <div className="empty">{children}</div>;
 
-/** Events per day, every day from the first to the last event so gaps show. Each bar links to that day. */
-export function DailyChart({ rows, filters, title = "Events per day" }: { rows: EventRow[]; filters?: Filters; title?: string }) {
-  const counts = new Map<string, number>();
-  for (const r of rows) counts.set(dateOf(r), (counts.get(dateOf(r)) ?? 0) + 1);
-  const dates = [...counts.keys()].sort();
-  const days: string[] = [];
-  for (let d = new Date(`${dates[0]}T00:00:00Z`); dates.length && d <= new Date(`${dates.at(-1)}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
-    days.push(d.toISOString().slice(0, 10));
-  }
-  const max = Math.max(1, ...counts.values());
-  const peak = dates.find((d) => counts.get(d) === max);
+/** Events per day: this period as a line, the period before it dotted. */
+export function TrendChart({ rows, from, to, before }: { rows: EventRow[]; from?: string; to?: string; before?: { from: string; to: string } | null }) {
+  const first = from ?? rows.map(dateOf).sort()[0] ?? today();
+  const now = daily(rows, first, to ?? today());
+  const was = before ? daily(rows, before.from, before.to) : [];
+  const max = Math.max(1, ...now.map((d) => d.count), ...was.map((d) => d.count));
+  const x = (i: number) => (i / Math.max(1, now.length - 1)) * 100;
+  const points = (days: { count: number }[]) => days.map((d, i) => `${x(i)},${100 - (d.count / max) * 96}`).join(" ");
+  const total = (days: { count: number }[]) => days.reduce((a, d) => a + d.count, 0);
   return (
     <div className="card">
       <div className="card-head">
-        <h2>{title}</h2>
-        {filters && <span className="muted small">Click a day to filter</span>}
+        <h2>Events per day</h2>
+        <div className="legend">
+          <span><span className="swatch" style={{ background: "var(--accent)" }} />This period · {int(total(now))}</span>
+          {before && <span><span className="swatch dotted" />Period before · {int(total(was))}</span>}
+        </div>
       </div>
-      <div className="daily" role="img" aria-label={`${title}. Peak of ${max} events on ${peak ? fmtDay(peak) : "—"}.`}>
-        {days.map((d, i) => {
-          const n = counts.get(d) ?? 0;
-          return (
-            <Link key={d} href={qs({ ...filters, from: d, to: d })} scroll={false} aria-disabled={!filters} title={`${fmtDay(d)}: ${n} events`} className={i === days.length - 1 ? "last" : undefined}>
-              <span style={{ height: n ? `${(n / max) * 100}%` : "2px" }} />
-            </Link>
-          );
-        })}
+      <div className="trend">
+        <span className="muted small">{max}</span>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`Events per day. ${total(now)} this period, highest day ${Math.max(...now.map((d) => d.count))}.`}>
+          {[4, 52, 100].map((y) => <line key={y} x1="0" x2="100" y1={y} y2={y} className="gridline" />)}
+          {was.length > 0 && <polyline points={points(was)} className="line before" />}
+          <polygon points={`0,100 ${points(now)} 100,100`} className="area" />
+          <polyline points={points(now)} className="line" />
+          {now.map((d, i) => (
+            <rect key={d.day} x={x(i) - 50 / now.length} width={100 / now.length} y="0" height="100" fill="transparent">
+              <title>{`${fmtDay(d.day)}: ${d.count} events`}</title>
+            </rect>
+          ))}
+        </svg>
+        <span className="muted small">0</span>
       </div>
-      <div className="axis">
-        <span>{days[0] && fmtDay(days[0])}</span>
-        {days.length > 2 && <span>{fmtDay(days[Math.floor(days.length / 2)])}</span>}
-        <span>{days.length > 1 && fmtDay(days.at(-1)!)}</span>
-      </div>
+      <div className="axis"><span>{fmtDay(first)}</span><span>{fmtDay(now[Math.floor(now.length / 2)]?.day ?? first)}</span><span>{fmtDay(to ?? today())}</span></div>
     </div>
   );
 }
@@ -135,47 +142,10 @@ export function TypeChart({ rows }: { rows: EventRow[] }) {
   );
 }
 
-const scoreColor = (score: number) => (score >= ATTENTION_SCORE ? "var(--good)" : score >= 60 ? "#EDB45E" : "#F59593");
-
-export function Scores({ scores, title = "Driver scores", note }: { scores: DriverScore[]; title?: string; note?: string }) {
-  const deductions = SEVERITY_ORDER.map((s) => `${nice(s)} −${SEVERITY_DEDUCTIONS[s]}`).join(", ");
-  return (
-    <div className="card" style={{ gap: 4 }}>
-      <div className="card-head" style={{ paddingBottom: 8 }}>
-        <h2>{title}</h2>
-        <span className="muted" style={{ fontSize: 12 }}>Below {ATTENTION_SCORE} needs attention</span>
-      </div>
-      {scores.map((d) => (
-        <div key={d.driver_id} className="score-row">
-          <div className="avatar" aria-hidden="true">{initials(d.driver_id)}</div>
-          <div className="score-main">
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ fontWeight: 500 }}>{d.driver_id}</span>
-              <span className="tabular" style={{ fontWeight: 600 }}>{d.score}</span>
-            </div>
-            <div className="track"><div style={{ width: `${d.score}%`, background: scoreColor(d.score) }} /></div>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 12, color: scoreColor(d.score) }}>{d.classification}</span>
-              <span className="counts tabular"><span>Low {d.low_events}</span><span>Medium {d.medium_events}</span><span>High {d.high_events}</span></span>
-            </div>
-          </div>
-        </div>
-      ))}
-      <p className="muted" style={{ fontSize: 12, margin: "12px 0 0" }}>
-        {note ? `${note} ` : ""}Each driver starts at 100. Deductions: {deductions}. Synthetic demo rules, not a certified safety rating.
-      </p>
-    </div>
-  );
-}
-
-function initials(id: string) {
-  const digits = id.match(/\d+/)?.[0];
-  return digits ? `D${Number(digits)}` : id.slice(0, 2).toUpperCase();
-}
-
 /** Records with severity chips (they filter this table and the export, not the KPIs). */
-export function Records({ area, rows, filters, children }: { area: Area; rows: EventRow[]; filters: Filters; children?: React.ReactNode }) {
+export function Records({ area, rows, filters, limit, children }: { area: Area; rows: EventRow[]; filters: Filters; limit: number; children?: React.ReactNode }) {
   const shown = filters.sev ? rows.filter((r) => r.severity === filters.sev) : rows;
+  const more = { ...filters, rows: String(limit + PAGE) };
   return (
     <div id="records" className="card">
       <div className="card-head">
@@ -205,12 +175,12 @@ export function Records({ area, rows, filters, children }: { area: Area; rows: E
               )}
             </thead>
             <tbody>
-              {shown.map((r) => (
+              {shown.slice(0, limit).map((r) => (
                 <tr key={r.id}>
                   {area === "events" && (
                     <td>{r.has_snapshot
                       // eslint-disable-next-line @next/next/no-img-element
-                      ? <a href={`/api/snapshot/${r.id}`} target="_blank"><img className="thumb" src={`/api/snapshot/${r.id}`} alt={`Snapshot: ${nice(r.event_type)}`} loading="lazy" /></a>
+                      ? <SnapshotButton id={r.id} title={nice(r.event_type)} detail={snapDetail(r)}><img className="thumb" src={`/api/snapshot/${r.id}`} alt="" loading="lazy" /></SnapshotButton>
                       : <span style={{ color: "var(--faint)" }}>—</span>}</td>
                   )}
                   <td className="tabular" style={{ color: "var(--text-2)" }}>{dayTime(r.timestamp)}</td>
@@ -231,20 +201,25 @@ export function Records({ area, rows, filters, children }: { area: Area; rows: E
               ))}
             </tbody>
           </table>
+          {shown.length > limit && (
+            <Link href={`${qs(more)}#records`} scroll={false} className="more">Show {Math.min(PAGE, shown.length - limit)} more of {int(shown.length - limit)}</Link>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-/** Latest events for the live feed (unfiltered, like the Streamlit live panel). */
+export const PAGE = 25;
+
+/** Latest events. A row with a picture opens it; one without goes to that day in History. */
 export function Feed({ rows }: { rows: EventRow[] }) {
   return (
     <div className="feed">
       {rows.map((r) => {
         const c = sevColor(r.severity);
-        return (
-          <div key={r.id} className="feed-row">
+        const body = (
+          <>
             <div className="feed-icon" style={{ background: c.tint, color: c.text }}>
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>
             </div>
@@ -254,10 +229,13 @@ export function Feed({ rows }: { rows: EventRow[] }) {
             </div>
             <div className="feed-side">
               <Badge severity={r.severity} />
-              <span className="muted tabular" style={{ fontSize: 12 }}>{hms(r.timestamp)}</span>
+              <span className="muted tabular" style={{ fontSize: 12 }}>{dayTime(r.timestamp)}</span>
             </div>
-          </div>
+          </>
         );
+        return r.has_snapshot
+          ? <SnapshotButton key={r.id} id={r.id} title={nice(r.event_type)} detail={snapDetail(r)} className="feed-row">{body}</SnapshotButton>
+          : <Link key={r.id} href={`/history${qs({ driver: r.driver_id, from: dateOf(r), to: dateOf(r) })}#records`} className="feed-row">{body}</Link>;
       })}
     </div>
   );
@@ -266,13 +244,23 @@ export function Feed({ rows }: { rows: EventRow[] }) {
 /** Newest event that has a picture, served from Postgres by /api/snapshot/<id>. */
 export function Snapshot({ row }: { row?: EventRow }) {
   if (!row) {
-    return <div className="snap"><span className="small">No snapshot yet</span></div>;
+    return (
+      <div className="snap">
+        <div className="snap-empty">
+          <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M23 7l-7 5 7 5V7z" /><rect x="1" y="5" width="15" height="14" rx="2" /></svg>
+          <span>No camera picture for this driver yet</span>
+          <span className="small">The next event with a snapshot shows here.</span>
+        </div>
+      </div>
+    );
   }
   const c = sevColor(row.severity);
   return (
     <div className="snap">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`/api/snapshot/${row.id}`} alt={`Latest snapshot: ${nice(row.event_type)} at ${hms(row.timestamp)}`} />
+      <SnapshotButton id={row.id} title={nice(row.event_type)} detail={snapDetail(row)} className="snap-fill">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`/api/snapshot/${row.id}`} alt={`Latest snapshot: ${nice(row.event_type)} at ${hms(row.timestamp)}`} />
+      </SnapshotButton>
       <div className="tags">
         <span className="tag">{nice(row.event_type)}</span>
         <span className="tag" style={{ background: c.bar, color: "var(--ground)", fontWeight: 600 }}>{nice(row.severity)}</span>
@@ -281,3 +269,42 @@ export function Snapshot({ row }: { row?: EventRow }) {
     </div>
   );
 }
+
+export function PeriodTabs({ days, href }: { days: string; href: (days: string) => string }) {
+  return (
+    <div className="tabs" role="group" aria-label="Period">
+      {PERIODS.map((p) => <Link key={p.days} href={href(p.days)} scroll={false} aria-current={p.days === days ? "true" : undefined}>{p.label}</Link>)}
+    </div>
+  );
+}
+
+export function Delta({ value }: { value: { label: string; good: boolean } | null }) {
+  return value && <span className={`delta ${value.good ? "up" : "down"}`} title="Compared with the period before">{value.label}</span>;
+}
+
+/** Big headline number. */
+export function Stat({ label, value, delta, note, alert, bench, help }: {
+  label: string; value: string; delta?: { label: string; good: boolean } | null; note?: string; alert?: boolean;
+  bench?: { value: number; average: number; max: number };
+  help?: string;
+}) {
+  return (
+    <div className="card stat">
+      <div className="kpi-label">{label}</div>
+      <div className="metric">
+        <span className={`stat-value num${alert ? " bad" : ""}`}>{value}</span>
+        <Delta value={delta ?? null} />
+      </div>
+      {bench && (
+        <div className="bench" role="img" aria-label={`${bench.value}, fleet average ${bench.average.toFixed(1)}`}>
+          <div style={{ width: `${(bench.value / bench.max) * 100}%`, background: bench.value > bench.average ? "#F59593" : "var(--good)" }} />
+          <span style={{ left: `${(bench.average / bench.max) * 100}%` }} />
+        </div>
+      )}
+      {note && <div className="muted">{note}</div>}
+      {help && <div className="help">{help}</div>}
+    </div>
+  );
+}
+
+export const scoreClass = (score: number) => (score >= ATTENTION_SCORE ? "" : " bad");

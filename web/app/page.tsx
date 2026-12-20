@@ -1,81 +1,71 @@
-import AutoRefresh from "@/components/AutoRefresh";
-import Filters from "@/components/Filters";
-import { DailyChart, Empty, Export, Feed, Header, int, Kpi, LivePill, Records, Scores, Snapshot, TypeChart } from "@/components/ui";
-import { applyFilters, loadEvents, mean, mostCommon, nice, ranked, readFilters, timeSince, today, type Params } from "@/lib/data";
-import { calculateDriverScores } from "@/lib/scoring";
 import Link from "next/link";
+import AutoRefresh from "@/components/AutoRefresh";
+import { Empty, Feed, Header, int, PeriodTabs, scoreClass, Stat, times, TrendChart, TypeChart } from "@/components/ui";
+import { change, driverStats, needsMost, periodRange, type DriverStats } from "@/lib/analytics";
+import { loadEvents, nice, qs, readFilters, round0, today, type Params } from "@/lib/data";
+import { ATTENTION_SCORE, DEMO_DRIVER } from "@/lib/scoring";
 
 export const dynamic = "force-dynamic";
-const REFRESH_S = 5;
 
-// Driver monitoring (the `events` table): the Streamlit "Driver monitoring" tab.
+const figures = (s: DriverStats[]) => ({
+  low: s.filter((d) => d.score < ATTENTION_SCORE).length,
+  high: s.reduce((a, d) => a + d.high, 0),
+  score: s.length ? round0(s.reduce((a, d) => a + d.score, 0) / s.length) : 100,
+});
+
 export default async function Overview({ searchParams }: { searchParams: Promise<Params> }) {
-  const [params, events, driving] = await Promise.all([searchParams, loadEvents("events"), loadEvents("driving")]);
-  const { filters, drivers, types, minDate, maxDate } = readFilters(params, events);
-  const filtered = applyFilters(events, filters);
-
-  const latest = events[0];
-  const latestPicture = events.find((r) => r.has_snapshot);
-  const todayCount = events.filter((r) => r.timestamp.startsWith(today())).length;
-  const high = filtered.filter((r) => r.severity === "HIGH").length;
-  const common = mostCommon(filtered);
-  const avg = mean(filtered.map((r) => r.duration_s));
-  const scores = ranked(calculateDriverScores(driving));
+  const [params, camera, driving] = await Promise.all([searchParams, loadEvents("events"), loadEvents("driving")]);
+  const drivers = [...new Set([...readFilters({}, [...camera, ...driving]).drivers, DEMO_DRIVER])].sort();
+  const range = periodRange(params.days, today());
+  const stats = driverStats(camera, driving, drivers, range.from, range.to);
+  const now = figures(stats);
+  const was = range.before && figures(driverStats(camera, driving, drivers, range.before.from, range.before.to));
+  const top = needsMost(stats).filter((s) => s.risk > 0).slice(0, 3);
+  const alerts = camera.filter((r) => !range.from || r.timestamp.slice(0, 10) >= range.from).slice(0, 5);
 
   return (
     <div className="page">
-      <AutoRefresh seconds={REFRESH_S} />
-      <Header title="Overview" subtitle={`Live webcam detections plus synthetic demo data · ${filters.from} to ${filters.to}`}>
-        <LivePill seconds={REFRESH_S} />
+      <AutoRefresh seconds={10} />
+      <Header title="Overview" subtitle={`Your fleet, ${range.label}`}>
+        <PeriodTabs days={range.days} href={(d) => `/${qs({ days: d })}`} />
       </Header>
 
-      {!latest ? (
-        <Empty>No webcam events yet. Run <code>python scripts/seed.py</code> or start the detector.</Empty>
-      ) : (
-        <>
-          <section className="grid-2">
-            <div className="card">
-              <div className="card-head">
-                <h2>Live camera · {latestPicture?.driver_id ?? latest.driver_id}</h2>
-                <span className="muted small">{latestPicture?.vehicle_id ?? latest.vehicle_id}</span>
-              </div>
-              <Snapshot row={latestPicture} />
-              <div className="stats">
-                <div><span>Last event</span><span>{nice(latest.event_type)}</span></div>
-                <div><span>When</span><span>{timeSince(latest.timestamp)}</span></div>
-                <div><span>Events today</span><span>{int(todayCount)}</span></div>
-              </div>
-            </div>
-            <div className="card" style={{ gap: 12 }}>
-              <div className="card-head">
-                <h2>Live feed</h2>
-                <Link href="/live" className="small">Open live monitor</Link>
-              </div>
-              <Feed rows={events.slice(0, 5)} />
-            </div>
-          </section>
+      <section className="grid-3" aria-label="Fleet figures">
+        <Stat label="Average safety score" value={`${now.score}`} alert={now.score < ATTENTION_SCORE} delta={was ? change(now.score, was.score, true) : null} note="Out of 100" />
+        <Stat label="Drivers below target" value={`${now.low} of ${drivers.length}`} alert={now.low > 0} delta={was ? change(now.low, was.low) : null} note={`Safety score under ${ATTENTION_SCORE}`} />
+        <Stat label="High-severity events" value={int(now.high)} delta={was ? change(now.high, was.high) : null} note="Camera and driving" />
+      </section>
 
-          <Filters drivers={drivers} types={types} minDate={minDate} maxDate={maxDate} value={filters} />
+      <section className="grid-2">
+        <TrendChart rows={[...camera, ...driving]} from={range.from} to={range.to} before={range.before} />
+        <TypeChart rows={[...camera, ...driving].filter((r) => !range.from || r.timestamp.slice(0, 10) >= range.from)} />
+      </section>
 
-          {filtered.length === 0 ? <Empty>No events match these filters.</Empty> : (
-            <>
-              <section className="grid-kpi" aria-label="Key figures">
-                <Kpi label="Total events" value={int(filtered.length)} note={<><b style={{ color: "var(--text)", fontWeight: 500 }}>{int(todayCount)} today</b> across all drivers</>} />
-                <Kpi label="High severity" value={int(high)} color="#F59593" note={`${Math.round((high / filtered.length) * 100)}% of these events`} />
-                <Kpi label="Average duration" value={Number.isNaN(avg) ? "—" : `${avg.toFixed(1)} s`} note="Per detected event" />
-                <Kpi label="Most common" value={nice(common.type)} note={`${int(common.count)} of ${int(filtered.length)} events`} />
-              </section>
-              <section className="grid-2">
-                <DailyChart rows={filtered} filters={filters} />
-                <TypeChart rows={filtered} />
-              </section>
-              <Records area="events" rows={filtered} filters={filters}><Export area="events" filters={filters} /></Records>
-            </>
-          )}
+      <div className="card flush">
+        <div className="card-head pad">
+          <h2>Who needs you most</h2>
+          <Link href={`/drivers${qs({ days: range.days })}`}>All drivers →</Link>
+        </div>
+        {top.length === 0 ? <p className="muted pad">No safety events in this period.</p> : top.map((s, i) => (
+          <Link key={s.driver_id} href={`/drivers${qs({ driver: s.driver_id, days: range.days })}`} className="rank-row">
+            <span className="rank num">{i + 1}</span>
+            <span className="rank-name">
+              <strong>{s.driver_id}</strong>
+              <span className="muted">Biggest risk: {nice(s.topRisk).toLowerCase()} · {times(s.counts[s.topRisk])}</span>
+            </span>
+            <span className="rank-figure"><strong className="num">{int(s.high)}</strong><span className="muted small">high severity</span></span>
+            <span className="rank-figure"><strong className={`num${scoreClass(s.score)}`}>{s.score}</strong><span className="muted small">score</span></span>
+          </Link>
+        ))}
+      </div>
 
-          {scores.length > 0 && <Scores scores={scores} note="From driving behaviour events, all dates." />}
-        </>
-      )}
+      <div className="card" style={{ gap: 8 }}>
+        <div className="card-head">
+          <h2>Latest camera alerts</h2>
+          <Link href={`/history${range.from ? qs({ from: range.from }) : ""}`}>All camera events →</Link>
+        </div>
+        {alerts.length === 0 ? <Empty>No camera alerts {range.label === "all time" ? "yet" : `in the ${range.label}`}.</Empty> : <Feed rows={alerts} />}
+      </div>
     </div>
   );
 }

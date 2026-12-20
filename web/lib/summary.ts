@@ -1,27 +1,23 @@
-// Server-only. Gemini suggestion for one driver, with a rule-based fallback. Mirrors src/summary.py.
-import { nice } from "./labels";
+// Server-only. Gemini coaching plan for one driver, with a rule-based fallback.
+import { ruleCoaching, type Coaching } from "./coaching";
 import type { DriverStats } from "./analytics";
 
 const MODEL = "gemini-3.5-flash-lite";
 const URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 const PROMPT =
-  "You help a fleet owner coach drivers. In at most 4 short sentences of plain English, " +
-  "no headings or lists, written to the owner about the driver (never say 'you'), summarise " +
-  "this driver's safety record and give one coaching tip. " +
-  "The score (0-100) comes from driving events only. Use only the data given.";
+  "You help a fleet owner coach a driver. Use plain simple English and only the data given. " +
+  "summary: at most 2 short sentences on how this driver is doing and the main risk. " +
+  "actions: exactly 3 things the owner can do this week, most important first, each under 18 words, " +
+  "starting with a verb, specific and tied to this driver's events. " +
+  "biggest_risk is the behaviour to coach first; say to review its camera snapshot face to face when it is a camera behaviour. " +
+  "The score (0-100) is points per 8 hours driven, from camera and driving events.";
 
-function ruleSummary(d: DriverStats) {
-  const text = `${d.driver_id} has a driving score of ${d.score}/100 (${d.classification}).`;
-  if (!d.total) return `${text} No safety events are recorded.`;
-  return `${text} ${d.total} events are recorded, ${d.high} of them high severity. The most frequent is ${nice(d.topType).toLowerCase()} (${d.counts[d.topType]}), so start coaching there.`;
-}
-
-export async function summarize(d: DriverStats): Promise<{ text: string; note: string | null }> {
+export async function summarize(d: DriverStats): Promise<Coaching & { note: string | null }> {
   const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) return { text: ruleSummary(d), note: "Basic summary: GEMINI_API_KEY is not set." };
+  if (!key) return { ...ruleCoaching(d), note: "Standard advice: GEMINI_API_KEY is not set." };
 
   // Only the driver id, score and event counts are sent.
-  const data = { driver_id: d.driver_id, score: d.score, rating: d.classification, events: d.counts, high_severity: d.high };
+  const data = { driver_id: d.driver_id, score: d.score, rating: d.classification, hours_driven: d.hours, biggest_risk: d.topRisk, events: d.counts, high_severity: d.high };
   try {
     const res = await fetch(URL, {
       method: "POST",
@@ -29,7 +25,16 @@ export async function summarize(d: DriverStats): Promise<{ text: string; note: s
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: PROMPT }] },
         contents: [{ parts: [{ text: JSON.stringify(data) }] }],
-        generationConfig: { maxOutputTokens: 500, thinkingConfig: { thinkingLevel: "MINIMAL" } },
+        generationConfig: {
+          maxOutputTokens: 600,
+          thinkingConfig: { thinkingLevel: "MINIMAL" },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: { summary: { type: "STRING" }, actions: { type: "ARRAY", items: { type: "STRING" } } },
+            required: ["summary", "actions"],
+          },
+        },
       }),
       signal: AbortSignal.timeout(15_000),
       // Same figures within an hour reuse the answer, so visitors can't burn through the free quota.
@@ -39,8 +44,10 @@ export async function summarize(d: DriverStats): Promise<{ text: string; note: s
     const candidate = (await res.json()).candidates[0];
     const text = candidate.content.parts.map((p: { text?: string }) => p.text ?? "").join("").trim();
     if (!text || candidate.finishReason !== "STOP") throw new Error("incomplete answer");
-    return { text, note: null };
+    const { summary, actions } = JSON.parse(text);
+    if (typeof summary !== "string" || !Array.isArray(actions) || !actions.length) throw new Error("unexpected answer");
+    return { summary, actions: actions.slice(0, 3).map(String), note: null };
   } catch (error) {
-    return { text: ruleSummary(d), note: `Basic summary: Gemini was not available (${(error as Error).name}).` };
+    return { ...ruleCoaching(d), note: `Standard advice: Gemini was not available (${(error as Error).name}).` };
   }
 }

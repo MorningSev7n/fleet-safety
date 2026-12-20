@@ -78,7 +78,7 @@ export function today() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export type Filters = { driver: string; type: string; from: string; to: string; sev: string };
+export type Filters = { driver: string; type: string; from: string; to: string; sev: string; source?: string };
 export type Params = Record<string, string | string[] | undefined>;
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
