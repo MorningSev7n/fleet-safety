@@ -11,7 +11,36 @@ SEVERITY_DEDUCTIONS = {
 }
 
 
+ATTENTION_SCORE = 75
+DROWSY = ("EYES_CLOSED", "FATIGUE")
+
 REQUIRED_COLUMNS = ["timestamp", "driver_id", "severity"]
+
+# The score is points per 8-hour shift. Hours are simulated: a real fleet would take them
+# from trip logs. Keep in step with web/lib/scoring.ts.
+SHIFT_HOURS = 8
+DEMO_DRIVER = "DRIVER_006"  # live demo driver: always one shift
+WEEKLY_HOURS = {"DRIVER_001": 40, "DRIVER_002": 45, "DRIVER_003": 30, "DRIVER_004": 50, "DRIVER_005": 35}
+
+
+def driving_hours(driver, days):
+    """Simulated hours driven in a period of this many days."""
+
+    if driver == DEMO_DRIVER:
+        return SHIFT_HOURS
+
+    return max(SHIFT_HOURS, int(WEEKLY_HOURS.get(driver, 40) * days / 7 + 0.5))
+
+
+def event_points(severity, event_type=None):
+    """Drowsiness weighs more. A yawn, or a phone seen for under a second, costs nothing."""
+
+    if event_type == "YAWN" or (event_type == "PHONE" and severity == "LOW"):
+        return 0
+
+    weight = 1.5 if event_type in DROWSY else 1
+
+    return SEVERITY_DEDUCTIONS.get(severity, 0) * weight
 
 
 def get_score_classification(score):
@@ -32,12 +61,14 @@ def calculate_driver_scores(
     drivers=None,
     start_date=None,
     end_date=None,
+    days=None,
 ):
     """Calculate scores using only the supplied driving-event records.
 
     ``drivers`` can include drivers with no events in the selected period.
     Those drivers remain in the result with a score of 100.
-    Date boundaries are inclusive.
+    Date boundaries are inclusive. With ``days``, points are spread over the
+    simulated hours for that period; without it, over a single shift.
     """
 
     if driving_events is None:
@@ -109,13 +140,15 @@ def calculate_driver_scores(
         medium_events = int(severity_counts.get("MEDIUM", 0))
         high_events = int(severity_counts.get("HIGH", 0))
 
-        points_deducted = (
-            low_events * SEVERITY_DEDUCTIONS["LOW"]
-            + medium_events * SEVERITY_DEDUCTIONS["MEDIUM"]
-            + high_events * SEVERITY_DEDUCTIONS["HIGH"]
-        )
+        types = driver_events.get("event_type", [None] * len(driver_events))
+        points_deducted = sum(map(event_points, driver_events["severity"], types))
 
-        score = max(0, 100 - points_deducted)
+        hours = driving_hours(driver, days) if days else SHIFT_HOURS
+        score = max(0, int(100 - points_deducted * SHIFT_HOURS / hours + 0.5))
+
+        # Eyes shut 2 s or more (or long fatigue) is never "Good", however many hours dilute it.
+        if any(s == "HIGH" and t in DROWSY for s, t in zip(driver_events["severity"], types)):
+            score = min(score, ATTENTION_SCORE - 1)
 
         results.append({
             "driver_id": driver,

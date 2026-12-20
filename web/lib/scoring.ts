@@ -3,11 +3,28 @@
 export const SEVERITY_DEDUCTIONS = { LOW: 2, MEDIUM: 5, HIGH: 10 } as const;
 
 export const ATTENTION_SCORE = 75;
+const DROWSY = ["EYES_CLOSED", "FATIGUE"];
+
+// The score is points per 8-hour shift. Hours are simulated: a real fleet would take them from trip logs.
+export const SHIFT_HOURS = 8;
+export const DEMO_DRIVER = "DRIVER_006"; // the live demo driver: always one shift, so one event visibly moves the score
+const WEEKLY_HOURS: Record<string, number> = { DRIVER_001: 40, DRIVER_002: 45, DRIVER_003: 30, DRIVER_004: 50, DRIVER_005: 35 };
+
+export const drivingHours = (driver: string, days: number) =>
+  driver === DEMO_DRIVER ? SHIFT_HOURS : Math.max(SHIFT_HOURS, Math.round(((WEEKLY_HOURS[driver] ?? 40) * days) / 7));
+
+/** Drowsiness weighs more. A yawn, or a phone seen for under a second, is recorded but costs nothing. */
+export function eventPoints(severity: string, type?: string) {
+  if (type === "YAWN" || (type === "PHONE" && severity === "LOW")) return 0;
+  const base = SEVERITY_DEDUCTIONS[severity as keyof typeof SEVERITY_DEDUCTIONS] ?? 0;
+  return DROWSY.includes(type ?? "") ? base * 1.5 : base;
+}
 
 export type ScoreEvent = {
   timestamp: string | null;
   driver_id: string | null;
   severity: string | null;
+  event_type?: string;
 };
 
 export type DriverScore = {
@@ -43,11 +60,13 @@ export function calculateDriverScores(
   drivers?: (string | null)[],
   startDate?: string,
   endDate?: string,
+  hours: (driver: string) => number = () => SHIFT_HOURS,
 ): DriverScore[] {
   let events = drivingEvents.map((e) => ({
     date: eventDate(e.timestamp),
     driver: e.driver_id,
     severity: (e.severity ?? "").toUpperCase(),
+    type: e.event_type,
   }));
 
   // Driver list comes before date filtering so idle drivers still get 100.
@@ -63,9 +82,11 @@ export function calculateDriverScores(
     const low = count("LOW");
     const medium = count("MEDIUM");
     const high = count("HIGH");
-    const points =
-      low * SEVERITY_DEDUCTIONS.LOW + medium * SEVERITY_DEDUCTIONS.MEDIUM + high * SEVERITY_DEDUCTIONS.HIGH;
-    const score = Math.max(0, 100 - points);
+    const points = own.reduce((sum, e) => sum + eventPoints(e.severity, e.type), 0);
+    const perShift = (points * SHIFT_HOURS) / Math.max(SHIFT_HOURS, hours(driver));
+    // Eyes shut 2 s or more (or long fatigue) is never "Good", however many hours dilute it.
+    const asleep = own.some((e) => e.severity === "HIGH" && DROWSY.includes(e.type ?? ""));
+    const score = Math.min(Math.max(0, Math.round(100 - perShift)), asleep ? ATTENTION_SCORE - 1 : 100);
 
     return {
       driver_id: driver,

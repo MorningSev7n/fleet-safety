@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calculateDriverScores, getScoreClassification } from "./scoring.ts";
+import { calculateDriverScores, drivingHours, eventPoints, getScoreClassification } from "./scoring.ts";
 
 const events = [
   { timestamp: "2026-11-01T08:00:00", driver_id: "D1", severity: "HIGH" },
@@ -30,4 +30,24 @@ test("inclusive date range drops bad timestamps; idle listed drivers keep 100", 
 test("classification thresholds", () => {
   assert.deepEqual([90, 89, 75, 74, 60, 59].map(getScoreClassification),
     ["Excellent", "Good", "Good", "Needs Improvement", "Needs Improvement", "Poor"]);
+});
+
+test("risk weights and points per 8-hour shift", () => {
+  assert.equal(eventPoints("HIGH", "EYES_CLOSED"), 15);
+  assert.equal(eventPoints("HIGH", "PHONE"), 10);
+  assert.equal(eventPoints("LOW", "PHONE"), 0);
+  assert.equal(eventPoints("HIGH", "YAWN"), 0);
+  const many = Array.from({ length: 4 }, () => ({ timestamp: "2026-11-01T08:00:00", driver_id: "D1", severity: "HIGH" }));
+  assert.equal(calculateDriverScores(many)[0].score, 60);
+  assert.equal(calculateDriverScores(many, undefined, undefined, undefined, () => 40)[0].score, 92);
+  assert.equal(calculateDriverScores(many, undefined, undefined, undefined, () => 1)[0].score, 60); // never under one shift
+  assert.equal(drivingHours("DRIVER_001", 7), 40);
+  assert.equal(drivingHours("DRIVER_006", 30), 8);
+});
+
+test("a high-severity eyes-closed or fatigue event caps the score under target", () => {
+  const asleep = [{ timestamp: "2026-11-01T08:00:00", driver_id: "D1", severity: "HIGH", event_type: "EYES_CLOSED" }];
+  assert.equal(calculateDriverScores(asleep, undefined, undefined, undefined, () => 400)[0].score, 74);
+  assert.equal(calculateDriverScores([{ ...asleep[0], severity: "MEDIUM" }], undefined, undefined, undefined, () => 400)[0].score, 100);
+  assert.equal(calculateDriverScores([{ ...asleep[0], event_type: "PHONE" }], undefined, undefined, undefined, () => 400)[0].score, 100);
 });
