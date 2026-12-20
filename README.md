@@ -55,7 +55,7 @@ The detector always runs on the laptop. To show its events and photos on the onl
 
 ## Telegram owner alert (optional)
 
-When an alert reaches HIGH severity (eyes closed 2 s, phone 3 s, looking away 4 s), the owner gets one text message (driver id, event, time; max one per minute). It never slows the camera or siren, and does nothing if the values are empty.
+When an alert reaches HIGH severity (eyes closed 2 s, phone 3 s, looking away 4 s), or a fatigue warning appears, the owner gets one text message (driver id, event, time; max one per minute). It never slows the camera or siren, and does nothing if the values are empty.
 
 1. In Telegram, message **@BotFather**, send `/newbot`, follow the steps, and copy the token.
 2. Send your new bot any message, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy the number at `"chat":{"id":...}`.
@@ -85,7 +85,7 @@ npm install
 npm run dev                    # open http://localhost:3000
 ```
 
-The **Drivers** page shows who needs attention most, and per-driver analytics with Gemini suggestions. For the suggestions, add `GEMINI_API_KEY=` to `web/.env.local`, and to the Vercel environment variables.
+Four pages: **Overview** (who needs you now), **Drivers** (per-driver analytics with Gemini suggestions), **Live** and **History** (all records and exports). For the suggestions, add `GEMINI_API_KEY=` to `web/.env.local`, and to the Vercel environment variables.
 
 `npm test` checks the driver-score rules (they match `src/scoring.py`). The database is read only on the server, so `DATABASE_URL` never reaches the browser.
 
@@ -139,7 +139,7 @@ It opens in your browser. To view it on a phone, open the **Network URL** that S
 3. Yawn, or turn your head away. These are flagged too.
 4. On the dashboard, the event shows under **Live now** within about 3 seconds, with its photo.
 5. **Driver monitoring** tab: webcam events by day and by type, KPIs, records and export.
-6. **Driving behaviour** tab: driver scores (start at 100, minus points per event), events by type and by day.
+6. **Driving behaviour** tab: driver scores (100 minus points per 8 hours driven; hours are simulated), events by type and by day.
 7. Filter by driver, event type or date. Every chart updates. Download the records as CSV, TSV, Excel or XML.
 
 ## Features
@@ -171,6 +171,7 @@ python tests/test_db_snapshot.py
 python tests/test_alarm_commands.py
 python tests/test_notify.py
 python tests/test_summary.py
+python tests/test_scoring.py
 ```
 
 ## Folders
