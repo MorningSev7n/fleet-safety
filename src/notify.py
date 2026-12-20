@@ -25,6 +25,7 @@ MESSAGES = {
     "EYES_CLOSED": "eyes closed for 2+ seconds",
     "PHONE": "using a phone for 3+ seconds",
     "LOOK_AWAY": "looking away for 4+ seconds",
+    "FATIGUE": "showing signs of fatigue, needs a break",
 }
 
 

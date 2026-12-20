@@ -41,8 +41,8 @@ from detection.hud import draw_hud
 
 CAMERA_INDEX = 0
 
-DRIVER_ID = "DRIVER_001"
-VEHICLE_ID = "VEHICLE_001"
+DRIVER_ID = "DRIVER_006"  # the demo driver (see scoring.py)
+VEHICLE_ID = "VEHICLE_006"
 
 # Eye detection
 EAR_THRESHOLD = 0.20  # default, used only if calibration fails
@@ -738,13 +738,14 @@ def run_detector():
                 else:
                     set_alarm(None)
 
-                # Owner alert once, when an ongoing alert reaches HIGH severity.
+                # Owner alert once: an ongoing alert reaching HIGH severity, or a fatigue warning.
                 now_alerts = {
                     name
                     for name, high in (
                         ("EYES_CLOSED", eyes_alert_active and classify_severity("EYES_CLOSED", closed_duration) == "HIGH"),
                         ("PHONE", phone_alert_active and classify_severity("PHONE", phone_duration) == "HIGH"),
                         ("LOOK_AWAY", look_away_alert_active and classify_severity("LOOK_AWAY", look_away_duration) == "HIGH"),
+                        ("FATIGUE", fatigue_start is not None),
                     )
                     if high
                 }

@@ -27,4 +27,5 @@ time.sleep(0.2)  # let the background threads finish
 assert len(sent) == 2
 assert "DRIVER_001" in sent[0][2] and "eyes closed for 2+ seconds" in sent[0][2]
 
+assert set(notify.MESSAGES) == {"EYES_CLOSED", "PHONE", "LOOK_AWAY", "FATIGUE"}
 print("ok: notify")
