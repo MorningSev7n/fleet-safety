@@ -10,7 +10,7 @@ import plotly.express as px
 import streamlit as st
 
 from db import get_events, get_driving_events, get_latest_snapshot
-from scoring import calculate_driver_scores, SEVERITY_DEDUCTIONS
+from scoring import calculate_driver_scores, DEMO_DRIVER, SEVERITY_DEDUCTIONS
 from summary import summarize
 
 
@@ -602,7 +602,7 @@ def show_webcam_results(driver, event_type, start_date, end_date):
 # 8. TAB: DRIVING BEHAVIOUR
 # ============================================================
 
-def show_driving_tab(df):
+def show_driving_tab(df, webcam_df):
 
     if df.empty:
 
@@ -618,16 +618,18 @@ def show_driving_tab(df):
     # ----------------------------------
 
     if driver == "All drivers":
-        score_drivers = df["driver_id"].unique().tolist()
+        score_drivers = df["driver_id"].unique().tolist() + [DEMO_DRIVER]
     else:
         score_drivers = [driver]
 
     # Drivers with no events in the selection keep a score of 100.
+    # The score counts camera events too.
     scores = calculate_driver_scores(
-        filtered,
+        pd.concat([filtered, apply_filters(webcam_df, driver, event_type, start_date, end_date)]),
         drivers=score_drivers,
         start_date=start_date,
         end_date=end_date,
+        days=(end_date - start_date).days + 1,
     ).sort_values(
         ["score", "driver_id"],
         ascending=[False, True],
@@ -703,7 +705,8 @@ def show_driving_tab(df):
         )
 
         st.caption(
-            f"Each driver starts at 100. Deductions: {deductions}. "
+            f"100 minus points per 8 hours driven (hours are simulated). Points: {deductions}; eyes closed and fatigue "
+            "count 1.5 times; yawns and Low phone cost nothing. "
             "Synthetic demo rules, not a certified safety rating."
         )
 
@@ -751,7 +754,9 @@ def show_summary_tab(webcam_df, driving_df):
     if not st.button("Write summary"):
         return
 
-    score = calculate_driver_scores(driving_df, drivers=[driver]).iloc[0]
+    events = pd.concat([webcam_df, driving_df])
+    days = (events["timestamp"].max() - events["timestamp"].min()).days + 1
+    score = calculate_driver_scores(events, drivers=[driver], days=days).iloc[0]
 
     with st.spinner("Writing…"):
 
@@ -799,7 +804,7 @@ with monitoring_tab:
     show_monitoring_tab(webcam_df)
 
 with driving_tab:
-    show_driving_tab(driving_df)
+    show_driving_tab(driving_df, webcam_df)
 
 with summary_tab:
     show_summary_tab(webcam_df, driving_df)

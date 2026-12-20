@@ -11,7 +11,7 @@ TIMEOUT_SECONDS = 15
 PROMPT = (
     "You help a fleet owner coach drivers. In at most 4 short sentences of plain English, "
     "no headings or lists, written to the owner about the driver (never say 'you'), summarise this driver's safety record and give one coaching tip. "
-    "The score (0-100) comes from driving events only. Use only the data given."
+    "The score (0-100) is points per 8 hours driven, from camera and driving events. Use only the data given."
 )
 
 
@@ -24,7 +24,7 @@ def _count(events):
 
 def rule_summary(data):
     events = {**data["camera_events"], **data["driving_events"]}
-    text = f"{data['driver_id']} has a driving score of {data['score']}/100 ({data['rating']})."
+    text = f"{data['driver_id']} has a safety score of {data['score']}/100 ({data['rating']})."
 
     if not events:
         return text + " No safety events are recorded."
