@@ -6,7 +6,9 @@ A camera watches the driver. If they close their eyes, yawn, look away or pick u
 
 ## Use case
 
-An owner of a small fleet (5 to 50 vans, trucks or delivery vehicles) can't ride along with every driver. Today they find out a driver was tired or on the phone only after a complaint, a near miss or a crash. This prototype gives them two things:
+An owner of a fleet can't ride along with every driver. We start with **small fleets (5 to 50 vehicles)**, which have no affordable option today. The same system then grows to **large fleets**: logistics companies, buses, ride-hailing, mining and construction vehicles, and government fleets.
+
+Today, owners find out a driver was tired or on the phone only after a complaint, a near miss or a crash. This prototype gives them two things:
 
 - **For the driver:** an alarm in the cab the moment their attention slips, before it becomes a crash.
 - **For the owner:** a dashboard showing who is tired or distracted, when it happens and how serious it is, so they know which drivers to coach and which shifts are too long.
@@ -32,7 +34,7 @@ For a small fleet, one serious crash can wipe out a year's profit:
 ### Small fleets can't see it coming
 
 - **They find out too late.** GPS trackers show where a vehicle is, not whether the driver is awake. Dashcams record, but nobody watches hours of footage; they are only checked after a crash.
-- **Existing driver-monitoring systems are built for big fleets.** They come with expensive hardware, long contracts and enterprise pricing that a 10-vehicle business can't justify.
+- **Existing driver-monitoring systems are expensive and closed.** Small fleets can't afford them, and large fleets pay a lot per vehicle and get locked in to one vendor.
 
 ### How this lessens it
 
@@ -46,7 +48,7 @@ For a small fleet, one serious crash can wipe out a year's profit:
 | Shifts are too long | Fatigue events by time of day show when drivers wear out, so the owner can plan shorter shifts or more breaks |
 | Insurance and liability | A record of events and coaching shows that the fleet manages driver safety, which supports lower premiums and defends against claims |
 
-**Fewer crashes means drivers and the public get home safe, and the business saves on repairs, downtime and insurance.** Phase 2 includes a pilot to measure exactly how much.
+**Fewer crashes means drivers and the public get home safe, and the business saves on repairs, downtime and insurance.**
 
 ## Solution
 
@@ -106,72 +108,33 @@ flowchart LR
 
 **Privacy by design:** video never leaves the device. Only the event, its severity and one photo are uploaded. The database is read only on the server, so its password never reaches the browser.
 
-## Phase 2: making it production and business ready
+## Phase 2: scaling it to real vehicles
 
-The prototype proves the detection and the dashboard work. To put it in real vehicles for paying customers, this is what's needed.
+The prototype proves detection and the dashboard work on a laptop. To run it in hundreds of vehicles, three things change.
 
-### 1. Hardware in the vehicle
+### 1. A box in every vehicle (replaces the laptop)
 
-We recommend a small, custom in-cab box rather than a phone app: a phone on the dashboard would clash with phone-use detection, and drivers take their phones with them.
+- **Edge computer** (Raspberry Pi 5 with an AI accelerator, or NVIDIA Jetson Orin Nano) runs the same detector
+- **Infrared camera**, so it works at night and through sunglasses
+- **Motion sensor (accelerometer and gyroscope)** makes harsh braking and cornering real instead of simulated
+- **GPS** gives real speed, event locations and hours driven
+- **4G modem**, storing events on the box when there's no signal
+- Powered by the vehicle's 12 V supply and starts by itself with the ignition
 
-- [ ] **Edge computer** (Raspberry Pi 5 with an AI accelerator, or NVIDIA Jetson Orin Nano) to replace the laptop and run the same detector
-- [ ] **Infrared camera with IR lights**, so detection works at night and through sunglasses
-- [ ] **Motion sensor (accelerometer and gyroscope)** to measure harsh braking, harsh cornering and sudden swerves for real, replacing the simulated events
-- [ ] **GPS** for real speed (speeding events), where each event happened, and real hours driven
-- [ ] **OBD-II or CAN connection** (optional) for speed straight from the vehicle and to know when the ignition is on
-- [ ] **4G modem**, with events stored on the box when there's no signal and sent once it reconnects
-- [ ] **Speaker** for the alarm, and power from the vehicle's 12 V supply with safe shutdown
-- [ ] **Rugged enclosure and mount** that survives heat, vibration and dust, and doesn't block the driver's view
+A phone app was ruled out: a phone on the dashboard clashes with phone-use detection.
 
-### 2. Software on the device
+### 2. A backend that handles many vehicles and fleets
 
-- [ ] Starts on its own when the ignition turns on, with no keyboard or screen
-- [ ] Driver sign-in at the start of a shift (QR code, NFC card or face match), so events go to the right driver
-- [ ] Automatic recalibration when a new driver sits down
-- [ ] Health checks: camera blocked or covered, no face for too long, device offline, disk full
-- [ ] Remote software and model updates, rolled out to a few vehicles first
+- Devices send events to an **ingestion API** instead of writing straight to the database
+- Each device has its **own key**, revoked if a box is lost
+- Photos move to **object storage**
+- **Many fleets on one system**, each seeing only its own data
+- **Remote updates** and health checks (camera blocked, device offline) for every box
 
-### 3. Cloud backend
+### 3. Accuracy tested in real cabins
 
-- [ ] An ingestion API that devices send events to, instead of writing straight to the database
-- [ ] Each device has its own identity and key, which can be revoked if a box is lost
-- [ ] Photos in object storage instead of the database
-- [ ] Many fleets on one system, each seeing only its own data (row-level security)
-- [ ] Owner and manager logins with roles, and audit logs of who viewed what
-- [ ] Device management: register, assign to a vehicle, see its status
-- [ ] Backups, monitoring and alerts when the service is down
-
-### 4. Detection accuracy
-
-- [ ] Collect real (consented) cabin footage across day, night, glasses, sunglasses, masks, hats and different faces
-- [ ] Measure missed events and false alarms, and set targets for both
-- [ ] Tune the limits for real cabins (camera angle, vibration, sunlight)
-- [ ] Add seat-belt and smoking detection if customers want them
-
-### 5. Legal, privacy and safety
-
-- [ ] Written driver consent, and a clear policy on what's recorded and why
-- [ ] Follow the local data protection law where the fleet operates
-- [ ] Decide how long data and photos are kept, and delete them after that
-- [ ] Drivers can see their own events and challenge them
-- [ ] Use a paid AI plan, or remove names before sending, so driver data isn't used to train models
-- [ ] Check vehicle rules for in-cab devices and that the alarm doesn't startle the driver into danger
-
-### 6. Business
-
-- [ ] Pricing: a one-time hardware cost plus a monthly fee per vehicle
-- [ ] A pilot with 1 to 3 small fleets to prove fewer incidents and measure false alarms
-- [ ] Installation guide and support process (who fits the box, who fixes it)
-- [ ] Owner reports: weekly summary per driver, trends, before-and-after the pilot
-- [ ] Success measures: fewer high-severity events per shift, fewer incidents, drivers still on board
-- [ ] Possible partners: insurers (lower premiums for safer fleets) and telematics resellers
-
-### 7. Dashboard features
-
-- [ ] Map of where events happen (from GPS)
-- [ ] Trip and shift views, and alerts for shifts that are too long
-- [ ] Coaching tracking: note given, did the score improve
-- [ ] Driver mobile view of their own score
+- Test with real drivers, day and night, with glasses, sunglasses and masks
+- Measure false alarms and missed events, then tune the limits
 
 ---
 
