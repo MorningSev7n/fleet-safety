@@ -4,9 +4,6 @@ mediapipe==0.10.21
 numpy==1.26.4
 ultralytics==8.4.216
 pandas==3.0.6
-streamlit==1.60.0
-plotly==7.1.0
-openpyxl==3.1.5
 # Shared cloud database (Supabase Postgres), used when DATABASE_URL is set
 psycopg[binary]==3.3.9
 # optional: Gemini summary (not used yet)
