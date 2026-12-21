@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { change, daily, driverStats, needsMost, periodRange } from "./analytics.ts";
+import { change, daily, dayFacts, driverStats, needsMost, periodRange, ruleDay, worstDay } from "./analytics.ts";
 
 const e = (driver_id: string, event_type: string, severity: string, day: string) => ({
   driver_id, event_type, severity, timestamp: `2026-12-${day}T08:00:00`,
@@ -35,4 +35,20 @@ test("period and the one before it do not overlap", () => {
 test("daily fills quiet days", () => {
   const d = daily([e("A", "PHONE", "LOW", "02"), e("A", "PHONE", "LOW", "02")], "2026-12-01", "2026-12-03");
   assert.deepEqual(d.map((x) => x.count), [0, 2, 0]);
+});
+
+test("daily splits by severity, worst day is most high then most events", () => {
+  const d = daily([e("A", "PHONE", "LOW", "01"), e("A", "PHONE", "LOW", "01"), e("A", "PHONE", "LOW", "01"), e("B", "SPEEDING", "HIGH", "02"), e("A", "PHONE", "MEDIUM", "02")], "2026-12-01", "2026-12-03");
+  assert.deepEqual(d.map((x) => [x.count, x.LOW, x.MEDIUM, x.HIGH]), [[3, 3, 0, 0], [2, 0, 1, 1], [0, 0, 0, 0]]);
+  assert.equal(worstDay(d)?.day, "2026-12-02");
+  assert.equal(worstDay(daily([], "2026-12-01", "2026-12-03")), undefined);
+});
+
+test("day facts and the fallback summary name the worst driver", () => {
+  const rows = [e("A", "PHONE", "HIGH", "05"), e("A", "PHONE", "HIGH", "05"), e("B", "EYES_CLOSED", "LOW", "05"), e("B", "EYES_CLOSED", "LOW", "05"), e("B", "YAWN", "LOW", "05"), e("A", "PHONE", "HIGH", "06")];
+  const f = dayFacts(rows, "2026-12-05");
+  assert.equal(f.total, 5);
+  assert.deepEqual(f.drivers.map((d) => d.driver_id), ["A", "B"]);
+  assert.equal(ruleDay(f), "5 events, 2 high severity. Most common: eyes closed (2). A had the most high-severity events (2), mostly phone (2).");
+  assert.equal(ruleDay(dayFacts(rows, "2026-12-09")), "No safety events on this day.");
 });
