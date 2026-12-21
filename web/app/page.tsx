@@ -1,8 +1,9 @@
 import Link from "next/link";
 import AutoRefresh from "@/components/AutoRefresh";
-import { Empty, Feed, Header, int, PeriodTabs, scoreClass, Stat, times, TrendChart, TypeChart } from "@/components/ui";
-import { change, driverStats, needsMost, periodRange, type DriverStats } from "@/lib/analytics";
+import { DaySummary, Empty, Feed, Header, int, PeriodTabs, scoreClass, Stat, times, TrendChart, TypeChart } from "@/components/ui";
+import { change, driverStats, needsMost, periodRange, trend, type DriverStats } from "@/lib/analytics";
 import { loadEvents, nice, qs, readFilters, round0, today, type Params } from "@/lib/data";
+import { summarizeDay } from "@/lib/summary";
 import { ATTENTION_SCORE, DEMO_DRIVER } from "@/lib/scoring";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,9 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const now = figures(stats);
   const was = range.before && figures(driverStats(camera, driving, drivers, range.before.from, range.before.to));
   const top = needsMost(stats).filter((s) => s.risk > 0).slice(0, 3);
+  const all = [...camera, ...driving];
+  const chart = trend(all, range, today(), params.view, params.day);
+  const told = chart.facts && (await summarizeDay(chart.facts));
   const alerts = camera.filter((r) => !range.from || r.timestamp.slice(0, 10) >= range.from).slice(0, 5);
 
   return (
@@ -37,8 +41,10 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="grid-2">
-        <TrendChart rows={[...camera, ...driving]} from={range.from} to={range.to} before={range.before} />
-        <TypeChart rows={[...camera, ...driving].filter((r) => !range.from || r.timestamp.slice(0, 10) >= range.from)} />
+        <TrendChart now={chart.now} was={chart.was} days={range.days} view={chart.view} selected={chart.selected}>
+          {chart.facts && told && <DaySummary facts={chart.facts} told={told} />}
+        </TrendChart>
+        <TypeChart rows={all.filter((r) => !range.from || r.timestamp.slice(0, 10) >= range.from)} />
       </section>
 
       <div className="card flush">

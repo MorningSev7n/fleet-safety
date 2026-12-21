@@ -162,12 +162,21 @@ main { flex: 1; min-width: 0; padding: 32px clamp(16px, 3vw, 40px) 48px; }
 
 /* charts */
 .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
-.legend { display: flex; gap: 14px; color: var(--text-2); font-size: 12px; }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--text-2); font-size: 12px; }
+.legend span { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .swatch { width: 10px; height: 10px; border-radius: 3px; }
-.types { display: flex; flex-direction: column; gap: 14px; }
+.types { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; gap: 14px; }
 .type-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 32px; align-items: center; gap: 12px; }
 .stack { display: flex; height: 22px; gap: 2px; border-radius: 4px; overflow: hidden; }
+.type-row { position: relative; }
+.has-tip { cursor: default; outline: none; }
+.has-tip:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+/* Instant tooltip (the native title one is slow and some embedded browsers never show it). */
+.type-row:has(.has-tip:hover, .has-tip:focus-visible)::after {
+  content: attr(data-tip); position: absolute; z-index: 5; right: 0; bottom: calc(100% + 6px);
+  white-space: pre-line; width: max-content; max-width: 100%; padding: 8px 10px; border-radius: 8px; font-size: 12px; line-height: 1.5;
+  background: var(--line-strong); color: var(--text); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); pointer-events: none;
+}
 
 .swatch.dotted { background: none; border: 2px dotted var(--accent); }
 .trend { display: flex; flex-direction: column; gap: 4px; }
@@ -176,6 +185,17 @@ main { flex: 1; min-width: 0; padding: 32px clamp(16px, 3vw, 40px) 48px; }
 .line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .line.before { stroke-dasharray: 3 4; stroke-width: 2; opacity: 0.7; }
 .area { fill: rgba(91, 141, 239, 0.12); }
+.day-selected { fill: rgba(255, 255, 255, 0.08); }
+.day-hit { cursor: pointer; }
+.day-hit:hover { fill: rgba(255, 255, 255, 0.05); }
+.small-tabs a { min-height: 30px; padding: 0 12px; font-size: 13px; }
+.day-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.day-pick input, .day-pick button { min-height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font: inherit; color-scheme: dark; }
+.day-pick button { cursor: pointer; }
+.day-pick button:hover { background: var(--line-strong); }
+.day-summary { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 10px; background: var(--line); }
+.day-summary h3 { margin: 0; font-size: 14px; }
+.day-summary p { margin: 0; line-height: 1.5; color: var(--text-2); }
 
 /* table */
 .table-wrap { overflow: auto; max-height: 480px; border: 1px solid var(--line); border-radius: 10px; }

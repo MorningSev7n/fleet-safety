@@ -1,11 +1,11 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Delta, Empty, Header, int, PeriodTabs, scoreClass, Stat, times, TrendChart, TypeChart } from "@/components/ui";
-import { change, driverStats, METRIC_TYPES, needsMost, periodRange, type DriverStats } from "@/lib/analytics";
+import { DaySummary, Delta, Empty, Header, int, PeriodTabs, scoreClass, Stat, times, TrendChart, TypeChart } from "@/components/ui";
+import { change, driverStats, METRIC_TYPES, needsMost, periodRange, trend, type DriverStats } from "@/lib/analytics";
 import { COACHING } from "@/lib/coaching";
 import { loadEvents, nice, qs, readFilters, today, type EventRow, type Params } from "@/lib/data";
 import { DEMO_DRIVER } from "@/lib/scoring";
-import { summarize } from "@/lib/summary";
+import { summarize, summarizeDay } from "@/lib/summary";
 
 const RULES =
   "Score = 100 minus points per 8 hours of driving. High 10, Medium 5, Low 2; eyes closed and fatigue count 1.5 times, and one high-severity eyes-closed or fatigue event keeps the score under 75; yawns and Low phone cost nothing. Hours driven are estimated per driver.";
@@ -20,6 +20,8 @@ export default async function Drivers({ searchParams }: { searchParams: Promise<
   const me = stats.find((s) => s.driver_id === params.driver);
   const href = (driver?: string, days = range.days) => `/drivers${qs({ driver, days })}`;
   const own = rows.filter((r) => r.driver_id === me?.driver_id);
+  const chart = trend(own, range, today(), params.view, params.day);
+  const told = me && chart.facts && (await summarizeDay(chart.facts));
   const events = own.filter((r) => !range.from || r.timestamp.slice(0, 10) >= range.from);
 
   return (
@@ -41,7 +43,9 @@ export default async function Drivers({ searchParams }: { searchParams: Promise<
           </nav>
           <div className="detail">
             {me ? <One me={me} stats={stats} was={before?.find((s) => s.driver_id === me.driver_id)} range={range.label} events={events}
-              trend={<TrendChart rows={own} from={range.from} to={range.to} before={range.before} />} since={range.from ?? "2000-01-01"} />
+              trend={<TrendChart now={chart.now} was={chart.was} days={range.days} view={chart.view} selected={chart.selected} path="/drivers" keep={{ driver: me.driver_id }}>
+                {chart.facts && told && <DaySummary facts={chart.facts} told={told} />}
+              </TrendChart>} since={range.from ?? "2000-01-01"} />
               : <All stats={stats} href={href} />}
           </div>
         </div>
