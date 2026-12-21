@@ -1,8 +1,10 @@
 // Server components shared by the pages. Charts are plain CSS bars.
 import Link from "next/link";
 import SnapshotButton from "./SnapshotButton";
-import { daily, PERIODS } from "@/lib/analytics";
+import Form from "next/form";
+import { PERIODS, type Day, type DayFacts } from "@/lib/analytics";
 import { ATTENTION_SCORE } from "@/lib/scoring";
+import { SEVERITY_LIMITS } from "@/lib/labels";
 import { dateOf, nice, qs, today, SEVERITY_COLORS, SEVERITY_ORDER, type Area, type EventRow, type Filters } from "@/lib/data";
 
 const sevColor = (s: string) => SEVERITY_COLORS[s] ?? { bar: "#6F7A8B", text: "#C8CFDA", tint: "rgba(111,122,139,0.16)" };
@@ -66,39 +68,85 @@ export function Export({ area, filters }: { area: Area; filters?: Filters }) {
 export const Empty = ({ children }: { children: React.ReactNode }) => <div className="empty">{children}</div>;
 
 /** Events per day: this period as a line, the period before it dotted. */
-export function TrendChart({ rows, from, to, before }: { rows: EventRow[]; from?: string; to?: string; before?: { from: string; to: string } | null }) {
-  const first = from ?? rows.map(dateOf).sort()[0] ?? today();
-  const now = daily(rows, first, to ?? today());
-  const was = before ? daily(rows, before.from, before.to) : [];
+/** Events per day stacked by severity, as bars or bands. Click a day (or pick a date) to read its summary below. */
+export function TrendChart({ now, was, days, view, selected, path = "/", keep = {}, children }: {
+  now: Day[]; was: Day[]; days: string; view: string; selected?: string; path?: string; keep?: Record<string, string | undefined>; children?: React.ReactNode;
+}) {
+  const bars = view !== "lines";
+  const n = now.length;
   const max = Math.max(1, ...now.map((d) => d.count), ...was.map((d) => d.count));
-  const x = (i: number) => (i / Math.max(1, now.length - 1)) * 100;
-  const points = (days: { count: number }[]) => days.map((d, i) => `${x(i)},${100 - (d.count / max) * 96}`).join(" ");
-  const total = (days: { count: number }[]) => days.reduce((a, d) => a + d.count, 0);
+  const x = (i: number) => (bars ? ((i + 0.5) / n) * 100 : (i / Math.max(1, n - 1)) * 100);
+  const y = (v: number) => 100 - (v / max) * 96;
+  // The day's clickable column, kept inside the chart at both ends.
+  const col = (i: number) => {
+    const l = Math.max(0, x(i) - 50 / n);
+    return { x: l, width: Math.min(100, x(i) + 50 / n) - l };
+  };
+  const line = (vals: number[]) => vals.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+  const upTo = (d: Day, k: number) => SEVERITY_ORDER.slice(0, k + 1).reduce((a, s) => a + d[s], 0);
+  const total = (list: Day[]) => list.reduce((a, d) => a + d.count, 0);
+  const href = (p: Record<string, string | undefined>) => `${path}${qs({ ...keep, days, view: bars ? undefined : "lines", day: selected, ...p })}`;
+  const first = now[0]?.day ?? today();
+  const last = now.at(-1)?.day ?? today();
   return (
-    <div className="card">
+    <div className="card" id="trend">
       <div className="card-head">
         <h2>Events per day</h2>
-        <div className="legend">
-          <span><span className="swatch" style={{ background: "var(--accent)" }} />This period · {int(total(now))}</span>
-          {before && <span><span className="swatch dotted" />Period before · {int(total(was))}</span>}
+        <div className="tabs small-tabs" role="group" aria-label="Chart style">
+          <Link href={href({ view: undefined })} scroll={false} aria-current={bars ? "true" : undefined}>Bars</Link>
+          <Link href={href({ view: "lines" })} scroll={false} aria-current={bars ? undefined : "true"}>Lines</Link>
         </div>
+      </div>
+      <div className="legend">
+        {SEVERITY_ORDER.map((s) => <span key={s}><span className="swatch" style={{ background: SEVERITY_COLORS[s].bar }} />{nice(s)}</span>)}
+        <span className="muted">This period · {int(total(now))}</span>
+        {was.length > 0 && <span><span className="swatch dotted" />Period before · {int(total(was))}</span>}
       </div>
       <div className="trend">
         <span className="muted small">{max}</span>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`Events per day. ${total(now)} this period, highest day ${Math.max(...now.map((d) => d.count))}.`}>
-          {[4, 52, 100].map((y) => <line key={y} x1="0" x2="100" y1={y} y2={y} className="gridline" />)}
-          {was.length > 0 && <polyline points={points(was)} className="line before" />}
-          <polygon points={`0,100 ${points(now)} 100,100`} className="area" />
-          <polyline points={points(now)} className="line" />
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`Events per day by severity. ${total(now)} this period, highest day ${Math.max(0, ...now.map((d) => d.count))}.`}>
+          {[4, 52, 100].map((v) => <line key={v} x1="0" x2="100" y1={v} y2={v} className="gridline" />)}
+          {now.map((d, i) => d.day === selected && <rect key="sel" {...col(i)} y="0" height="100" className="day-selected" />)}
+          {bars
+            ? now.map((d, i) => SEVERITY_ORDER.map((s, k) => d[s] > 0 && (
+              <rect key={`${d.day}${s}`} x={x(i) - 35 / n} width={70 / n} y={y(upTo(d, k))} height={y(upTo(d, k) - d[s]) - y(upTo(d, k))} fill={SEVERITY_COLORS[s].bar} />
+            )))
+            : SEVERITY_ORDER.map((s, k) => (
+              <polygon key={s} fill={SEVERITY_COLORS[s].bar} opacity="0.85"
+                points={`${line(now.map((d) => upTo(d, k)))} ${now.map((d, i) => `${x(i)},${y(upTo(d, k) - d[s])}`).reverse().join(" ")}`} />
+            ))}
+          {was.length > 0 && <polyline points={line(was.slice(0, n).map((d) => d.count))} className="line before" />}
           {now.map((d, i) => (
-            <rect key={d.day} x={x(i) - 50 / now.length} width={100 / now.length} y="0" height="100" fill="transparent">
-              <title>{`${fmtDay(d.day)}: ${d.count} events`}</title>
-            </rect>
+            <Link key={d.day} href={href({ day: d.day })} scroll={false} prefetch={false} aria-label={`${fmtDay(d.day)}: ${d.count} events, ${d.HIGH} high`}>
+              <rect {...col(i)} y="0" height="100" fill="transparent" className="day-hit">
+                <title>{`${fmtDay(d.day)}: ${d.count} events (${d.LOW} low, ${d.MEDIUM} medium, ${d.HIGH} high)`}</title>
+              </rect>
+            </Link>
           ))}
         </svg>
         <span className="muted small">0</span>
       </div>
-      <div className="axis"><span>{fmtDay(first)}</span><span>{fmtDay(now[Math.floor(now.length / 2)]?.day ?? first)}</span><span>{fmtDay(to ?? today())}</span></div>
+      <div className="axis"><span>{fmtDay(first)}</span><span>{fmtDay(now[Math.floor(n / 2)]?.day ?? first)}</span><span>{fmtDay(last)}</span></div>
+      <Form action={path} scroll={false} className="day-pick">
+        {Object.entries(keep).map(([k, v]) => v && <input key={k} type="hidden" name={k} value={v} />)}
+        <input type="hidden" name="days" value={days} />
+        {!bars && <input type="hidden" name="view" value="lines" />}
+        <label className="muted small" htmlFor="day">Day</label>
+        <input id="day" type="date" name="day" defaultValue={selected} min={first} max={last} required key={selected} />
+        <button type="submit">Show</button>
+      </Form>
+      {children}
+    </div>
+  );
+}
+
+/** What happened on the chosen day, under the chart. */
+export function DaySummary({ facts, told }: { facts: DayFacts; told: { summary: string; note: string | null } }) {
+  return (
+    <div className="day-summary" aria-live="polite">
+      <h3>{fmtDay(facts.day)} · {int(facts.total)} {facts.total === 1 ? "event" : "events"} · {int(facts.severity.HIGH ?? 0)} high</h3>
+      <p>{told.summary}</p>
+      {told.note && <span className="muted small">{told.note}</span>}
     </div>
   );
 }
@@ -122,15 +170,16 @@ export function TypeChart({ rows }: { rows: EventRow[] }) {
           {SEVERITY_ORDER.map((s) => <span key={s}><span className="swatch" style={{ background: SEVERITY_COLORS[s].bar }} />{nice(s)}</span>)}
         </div>
       </div>
+      <p className="muted small" style={{ margin: 0 }}>Severity is how long or how hard. High is dangerous, e.g. eyes closed 2 s+ or phone 3 s+. Hover a bar for its limits.</p>
       <div className="types">
         {list.map(([type, t]) => {
           const sum = total(t);
           const parts = [...SEVERITY_ORDER, ...Object.keys(t).filter((s) => !SEVERITY_ORDER.includes(s as never))];
           return (
-            <div key={type} className="type-row">
+            <div key={type} className="type-row" data-tip={`${parts.filter((s) => t[s]).map((s) => `${nice(s)}: ${t[s]}`).join(", ")}${SEVERITY_LIMITS[type] ? `\n${SEVERITY_LIMITS[type]}` : ""}`}>
               <span style={{ color: "var(--text-2)", fontSize: 13 }}>{nice(type)}</span>
-              <div className="stack" style={{ width: `${(sum / max) * 100}%` }}
-                title={parts.filter((s) => t[s]).map((s) => `${nice(s)}: ${t[s]}`).join(", ")}>
+              <div className="stack has-tip" style={{ width: `${(sum / max) * 100}%` }} tabIndex={0}
+                aria-label={`${nice(type)}: ${parts.filter((s) => t[s]).map((s) => `${nice(s)} ${t[s]}`).join(", ")}. ${SEVERITY_LIMITS[type] ?? ""}`}>
                 {parts.map((s) => t[s] ? <div key={s} style={{ flex: t[s], background: sevColor(s).bar }} /> : null)}
               </div>
               <span className="muted small tabular right">{sum}</span>

@@ -1,4 +1,5 @@
 // Per-driver figures for the Drivers page. Pure functions, no database.
+import { nice } from "./labels.ts";
 import { calculateDriverScores, drivingHours, eventPoints, SHIFT_HOURS, type ScoreEvent } from "./scoring.ts";
 
 export type Event = ScoreEvent & { driver_id: string; event_type: string; severity: string; timestamp: string };
@@ -79,14 +80,79 @@ export function periodRange(param: unknown, today: string) {
   };
 }
 
-/** Events on each day from `from` to `to` inclusive, so quiet days show as zero. */
-export function daily(events: { timestamp: string }[], from: string, to: string) {
-  const counts = new Map<string, number>();
-  for (const e of events) counts.set(e.timestamp.slice(0, 10), (counts.get(e.timestamp.slice(0, 10)) ?? 0) + 1);
-  const days: { day: string; count: number }[] = [];
+export type Day = { day: string; count: number; LOW: number; MEDIUM: number; HIGH: number };
+const SEVERITIES = ["LOW", "MEDIUM", "HIGH"] as const;
+
+/** Events on each day from `from` to `to` inclusive, split by severity, so quiet days show as zero. */
+export function daily(events: { timestamp: string; severity?: string }[], from: string, to: string): Day[] {
+  const days = new Map<string, Day>();
   for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
     const day = new Date(t).toISOString().slice(0, 10);
-    days.push({ day, count: counts.get(day) ?? 0 });
+    days.set(day, { day, count: 0, LOW: 0, MEDIUM: 0, HIGH: 0 });
   }
-  return days;
+  for (const e of events) {
+    const d = days.get(e.timestamp.slice(0, 10));
+    if (!d) continue;
+    d.count++;
+    if (SEVERITIES.includes(e.severity as never)) d[e.severity as (typeof SEVERITIES)[number]]++;
+  }
+  return [...days.values()];
+}
+
+/** The day with the most high-severity events, then the most events. undefined when the period is quiet. */
+export function worstDay(days: Day[]) {
+  const worst = [...days].sort((a, b) => b.HIGH - a.HIGH || b.count - a.count)[0];
+  return worst?.count ? worst : undefined;
+}
+
+export type DayFacts = {
+  day: string;
+  total: number;
+  severity: Record<string, number>;
+  types: Record<string, number>;
+  drivers: { driver_id: string; total: number; high: number; types: Record<string, number> }[];
+};
+
+const tally = (into: Record<string, number>, key: string) => { into[key] = (into[key] ?? 0) + 1; };
+const top = (of: Record<string, number>) => Object.entries(of).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+
+/** What happened on one day: the figures the day summary is written from. */
+export function dayFacts(events: Event[], day: string): DayFacts {
+  const own = events.filter((e) => e.timestamp.slice(0, 10) === day);
+  const severity: Record<string, number> = {};
+  const types: Record<string, number> = {};
+  const drivers = new Map<string, DayFacts["drivers"][number]>();
+  for (const e of own) {
+    tally(severity, e.severity);
+    tally(types, e.event_type);
+    const d = drivers.get(e.driver_id) ?? { driver_id: e.driver_id, total: 0, high: 0, types: {} };
+    d.total++;
+    if (e.severity === "HIGH") d.high++;
+    tally(d.types, e.event_type);
+    drivers.set(e.driver_id, d);
+  }
+  return {
+    day, total: own.length, severity, types,
+    drivers: [...drivers.values()].sort((a, b) => b.high - a.high || b.total - a.total || a.driver_id.localeCompare(b.driver_id)),
+  };
+}
+
+/** Plain summary from the figures, used when Gemini is unavailable. */
+export function ruleDay(f: DayFacts) {
+  if (!f.total) return "No safety events on this day.";
+  const [type, n] = top(f.types);
+  const worst = f.drivers[0];
+  const [wType, wN] = top(worst.types);
+  const high = f.severity.HIGH ?? 0;
+  return `${f.total} ${f.total === 1 ? "event" : "events"}, ${high} high severity. ` +
+    `Most common: ${nice(type).toLowerCase()} (${n}). ` +
+    `${worst.driver_id} had the most${worst.high ? " high-severity" : ""} events (${worst.high || worst.total}), mostly ${nice(wType).toLowerCase()} (${wN}).`;
+}
+
+/** Everything the Events per day chart needs: the period's days, the period before, chart style and the chosen day. */
+export function trend(rows: Event[], range: ReturnType<typeof periodRange>, today: string, view: unknown, day: unknown) {
+  const now = daily(rows, range.from ?? rows.map((r) => r.timestamp.slice(0, 10)).sort()[0] ?? today, range.to ?? today);
+  const was = range.before ? daily(rows, range.before.from, range.before.to) : [];
+  const selected = now.find((d) => d.day === day)?.day ?? worstDay(now)?.day;
+  return { now, was, view: view === "lines" ? "lines" : "bars", selected, facts: selected ? dayFacts(rows, selected) : null };
 }
